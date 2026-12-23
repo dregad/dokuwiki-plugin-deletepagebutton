@@ -47,33 +47,50 @@ class action_plugin_deletepagebutton extends DokuWiki_Action_Plugin {
      *
      * @param Doku_Event $event
      */
-    public function addButton(Doku_Event $event) {
-        global $ID;
+	public function addButton(Doku_Event $event) {
+		global $ID;
 
-        if (
-            $event->data['view'] !== 'page'
-            || !$this->canDelete($ID)
-        ) {
-            return;
-        }
+		// Nur bei einer gültigen Wiki-Seite arbeiten
+		if (
+			$event->data['view'] !== 'page'
+			|| !is_string($ID)
+			|| $ID === ''
+			|| !$this->canDelete($ID)
+		) {
+			return;
+		}
 
-        array_splice($event->data['items'], -1, 0, array(new DeletePageButton()));
-    }
+		// Backlinks prüfen
+		$backlinks = ft_backlinks($ID);
+
+		if (!empty($backlinks)) {
+			// Standard-Backlink-Item von DokuWiki
+			$item = new \dokuwiki\Menu\Item\Backlink();
+			array_splice($event->data['items'], -1, 0, array($item));
+		} else {
+			// Lösch-Button des Plugins
+			array_splice($event->data['items'], -1, 0, array(new DeletePageButton()));
+		}
+	}
+
 
     /**
      * Determines whether the Delete button should be shown.
-     *
-     * @param $id
-     * @return bool
+     * (Backlink-Prüfung hier entfernt, damit addButton entscheiden kann)
      */
-    protected function canDelete($id) {
-        global $ACT;
+	protected function canDelete($id) {
+		global $ACT;
 
-        return ($ACT == 'show' || empty($ACT))
-            && page_exists($id)
-            && auth_quickaclcheck($id) >= AUTH_EDIT
-            && checklock($id) === false && !@file_exists(wikiLockFN($id));
-    }
+		if (!is_string($id) || $id === '') {
+			return false;
+		}
+
+		return ($ACT == 'show' || empty($ACT))
+			&& page_exists($id)
+			&& auth_quickaclcheck($id) >= AUTH_EDIT
+			&& checklock($id) === false
+			&& !@file_exists(wikiLockFN($id));
+	}
 
     /**
      * Hook for ACTION_ACT_PREPROCESS event.
@@ -84,14 +101,14 @@ class action_plugin_deletepagebutton extends DokuWiki_Action_Plugin {
      * @param Doku_Event $event
      */
     public function deletePage(Doku_Event $event) {
-        global $ID, $INFO, $lang;
+        global $ID, $INFO, $lang, $INPUT;
 
         // Ignore other actions
         if ($event->data != 'deletepagebutton') {
             return;
         };
 
-        if(checkSecurityToken() && $INFO['exists']) {
+		if($INPUT->server->str('REMOTE_USER') && auth_quickaclcheck($ID) >= AUTH_EDIT && 	checkSecurityToken() && $INFO['exists']) {
             // Save the page with empty contents to delete it
             saveWikiText($ID, null, $lang['deleted']);
 
